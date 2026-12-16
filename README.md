@@ -10,11 +10,21 @@ network for minimum delay.
 
 ---
 
+## Download
+
+Pre-built installers are on the
+[**Releases**](https://github.com/ABDULLAH-AMJID/AudioBridge/releases) page:
+
+- **Windows:** `AudioBridge-Setup-1.0.0.exe` (Windows 10/11, x64)
+- **Android:** `AudioBridge.apk` (Android 10+, API 29+)
+
+---
+
 ## Install
 
 | Platform | File | Notes |
 |---|---|---|
-| Windows | `AudioBridge-Setup-1.0.0.exe` | Per-user install (no admin needed). Installs to `%LOCALAPPDATA%\AudioBridge`, creates Start-menu + desktop shortcuts, adds an Uninstall entry. |
+| Windows | `AudioBridge-Setup-1.0.0.exe` | Installs to `%LOCALAPPDATA%\AudioBridge`, creates Start-menu + desktop shortcuts, adds an Uninstall entry. Shows one UAC prompt — the installer needs it to add the firewall rule that lets audio stream in. |
 | Android | `AudioBridge.apk` | Android 10 (API 29) or newer. Enable *Install unknown apps* for your file manager/browser when prompted. |
 
 ---
