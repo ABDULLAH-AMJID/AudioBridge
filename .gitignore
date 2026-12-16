@@ -1,0 +1,31 @@
+# Build artifacts
+dist/
+**/build/
+.gradle/
+bin/
+obj/
+out/
+*.apk
+*.aab
+*.exe
+
+# Signing secrets (keep local only)
+*.keystore
+*.jks
+keystore.properties
+local.properties
+
+# IDE / editor
+.idea/
+*.iml
+.vscode/
+
+# OS junk
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Avalonia build cache
+.avalonia-build-tasks/

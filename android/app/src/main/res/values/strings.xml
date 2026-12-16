@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AudioBridge</string>
+    <string name="subtitle">One earphone for your PC and phone — automatic audio switching, minimal delay.</string>
+
+    <string name="status_disconnected">Disconnected</string>
+
+    <string name="role_title">This device\'s role</string>
+    <string name="role_host">Host — earphone is connected to THIS device</string>
+    <string name="role_host_desc">This phone receives the PC\'s audio and plays it through the earphone. Local media auto-pauses while the stream is active.</string>
+    <string name="role_client">Client — stream THIS device\'s audio to the PC</string>
+    <string name="role_client_desc">This phone captures its system audio and streams it to the Host device.</string>
+
+    <string name="connection_title">Connection (Bluetooth pairing)</string>
+    <string name="refresh">Refresh</string>
+    <string name="connect">Connect</string>
+    <string name="peer_hint">Not connected. Pair this phone with the PC in Windows Bluetooth settings first, then select it above.</string>
+    <string name="connection_tip">Tip: both devices must be on the same Wi-Fi for low-latency audio. Bluetooth carries the control channel.</string>
+
+    <string name="audio_title">Audio &amp; latency</string>
+    <string name="capture_note">Client mode will ask for screen-capture permission once — that\'s how Android lets an app read system audio. Nothing on screen is recorded.</string>
+
+    <string name="stats_title">Live stats</string>
+    <string name="stat_latency">Latency</string>
+    <string name="stat_sent">Sent</string>
+    <string name="stat_received">Received</string>
+    <string name="stat_lost">Lost</string>
+    <string name="uptime_none">Uptime: —</string>
+
+    <string name="start">▶  Start streaming</string>
+    <string name="stop">■  Stop</string>
+    <string name="hint_initial">Pair via Bluetooth, connect, then press Start.</string>
+
+    <string name="log_title">Log</string>
+</resources>

@@ -1,0 +1,117 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="AudioBridge.MainWindow"
+        Title="AudioBridge"
+        Width="940" Height="780"
+        MinWidth="780" MinHeight="640">
+  <ScrollViewer>
+    <StackPanel Margin="22" Spacing="14">
+
+      <!-- Header -->
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="2">
+          <TextBlock Text="AudioBridge" FontSize="30" FontWeight="Bold"/>
+          <TextBlock Text="One earphone for your PC and phone — automatic audio switching, minimal delay."
+                     Opacity="0.7" TextWrapping="Wrap"/>
+        </StackPanel>
+        <Border x:Name="StatusPill" Grid.Column="1" CornerRadius="16" Padding="14,7"
+                Background="#9E9E9E" VerticalAlignment="Center">
+          <TextBlock x:Name="StatusPillText" Text="Disconnected" Foreground="White" FontWeight="SemiBold"/>
+        </Border>
+      </Grid>
+
+      <!-- Role -->
+      <Border CornerRadius="10" Padding="14" BorderBrush="#BDBDBD" BorderThickness="1">
+        <StackPanel Spacing="8">
+          <TextBlock Text="This device's role" FontSize="16" FontWeight="SemiBold"/>
+          <RadioButton x:Name="RoleHostRadio" Content="Host — earphone is connected to THIS device" IsChecked="True"/>
+          <TextBlock Text="This PC receives the other device's audio and plays it through the earphone. Local media auto-pauses while the stream is active."
+                     Opacity="0.65" TextWrapping="Wrap" Margin="24,0,0,0"/>
+          <RadioButton x:Name="RoleClientRadio" Content="Client — stream THIS device's audio to the other device"/>
+          <TextBlock Text="This PC captures its system audio and streams it to the Host device."
+                     Opacity="0.65" TextWrapping="Wrap" Margin="24,0,0,0"/>
+        </StackPanel>
+      </Border>
+
+      <!-- Connection -->
+      <Border CornerRadius="10" Padding="14" BorderBrush="#BDBDBD" BorderThickness="1">
+        <StackPanel Spacing="8">
+          <TextBlock Text="Connection (Bluetooth pairing)" FontSize="16" FontWeight="SemiBold"/>
+          <Grid ColumnDefinitions="*,Auto,Auto">
+            <ComboBox x:Name="DeviceCombo" Grid.Column="0" HorizontalAlignment="Stretch" PlaceholderText="Select paired Bluetooth device…"/>
+            <Button x:Name="RefreshDevicesButton" Grid.Column="1" Content="Refresh" Margin="8,0,0,0"/>
+            <Button x:Name="ConnectButton" Grid.Column="2" Content="Connect" Margin="8,0,0,0"/>
+          </Grid>
+          <TextBlock x:Name="PeerInfoText" Text="Not connected. Pair this PC with the phone in Windows Bluetooth settings first, then select it above."
+                     Opacity="0.65" TextWrapping="Wrap"/>
+          <TextBlock Text="Tip: both devices must be on the same Wi-Fi for low-latency audio. Bluetooth carries the control channel."
+                     Opacity="0.5" TextWrapping="Wrap"/>
+        </StackPanel>
+      </Border>
+
+      <!-- Audio -->
+      <Border CornerRadius="10" Padding="14" BorderBrush="#BDBDBD" BorderThickness="1">
+        <StackPanel Spacing="8">
+          <TextBlock Text="Audio devices &amp; latency" FontSize="16" FontWeight="SemiBold"/>
+          <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto">
+            <TextBlock Text="Output (Host playback):" VerticalAlignment="Center" Margin="0,5,0,5"/>
+            <ComboBox x:Name="OutputDeviceCombo" Grid.Column="1" Grid.Row="0" HorizontalAlignment="Stretch" Margin="10,5,0,5"/>
+            <TextBlock Text="Capture (Client loopback):" Grid.Row="1" VerticalAlignment="Center" Margin="0,5,0,5"/>
+            <ComboBox x:Name="CaptureDeviceCombo" Grid.Column="1" Grid.Row="1" HorizontalAlignment="Stretch" Margin="10,5,0,5"/>
+            <TextBlock Text="Latency preset:" Grid.Row="2" VerticalAlignment="Center" Margin="0,5,0,5"/>
+            <ComboBox x:Name="LatencyCombo" Grid.Column="1" Grid.Row="2" HorizontalAlignment="Stretch" Margin="10,5,0,5">
+              <ComboBoxItem Content="Ultra low (~30 ms buffer)" Tag="30" IsSelected="True"/>
+              <ComboBoxItem Content="Balanced (~60 ms buffer)" Tag="60"/>
+              <ComboBoxItem Content="Stable (~120 ms buffer)" Tag="120"/>
+            </ComboBox>
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <!-- Stats -->
+      <Border CornerRadius="10" Padding="14" BorderBrush="#BDBDBD" BorderThickness="1">
+        <StackPanel Spacing="6">
+          <TextBlock Text="Live stats" FontSize="16" FontWeight="SemiBold"/>
+          <Grid ColumnDefinitions="*,*,*,*">
+            <StackPanel Grid.Column="0" Margin="0,0,10,0">
+              <TextBlock Text="Latency" Opacity="0.6"/>
+              <TextBlock x:Name="LatencyText" Text="—" FontSize="18" FontWeight="SemiBold"/>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Margin="0,0,10,0">
+              <TextBlock Text="Packets sent" Opacity="0.6"/>
+              <TextBlock x:Name="SentText" Text="0" FontSize="18" FontWeight="SemiBold"/>
+            </StackPanel>
+            <StackPanel Grid.Column="2" Margin="0,0,10,0">
+              <TextBlock Text="Packets received" Opacity="0.6"/>
+              <TextBlock x:Name="ReceivedText" Text="0" FontSize="18" FontWeight="SemiBold"/>
+            </StackPanel>
+            <StackPanel Grid.Column="3">
+              <TextBlock Text="Packets lost" Opacity="0.6"/>
+              <TextBlock x:Name="LostText" Text="0" FontSize="18" FontWeight="SemiBold"/>
+            </StackPanel>
+          </Grid>
+          <TextBlock x:Name="UptimeText" Text="Uptime: —" Opacity="0.65"/>
+        </StackPanel>
+      </Border>
+
+      <!-- Controls -->
+      <Grid ColumnDefinitions="Auto,Auto,*">
+        <Button x:Name="StartButton" Grid.Column="0" Content="▶  Start streaming" Padding="18,10" FontWeight="SemiBold"/>
+        <Button x:Name="StopButton" Grid.Column="1" Content="■  Stop" Padding="18,10" FontWeight="SemiBold" IsEnabled="False" Margin="10,0,0,0"/>
+        <TextBlock x:Name="HintText" Grid.Column="2" VerticalAlignment="Center" Opacity="0.6" TextWrapping="Wrap" Margin="10,0,0,0"
+                   Text="Press Start on both devices after connecting."/>
+      </Grid>
+
+      <!-- Log -->
+      <Border CornerRadius="10" Padding="14" BorderBrush="#BDBDBD" BorderThickness="1">
+        <StackPanel Spacing="6">
+          <TextBlock Text="Log" FontSize="16" FontWeight="SemiBold"/>
+          <TextBox x:Name="LogBox" Height="150" IsReadOnly="True" TextWrapping="Wrap"
+                   FontFamily="Consolas, Courier New, monospace" FontSize="12"
+                   Background="#F5F5F5" BorderThickness="0"/>
+        </StackPanel>
+      </Border>
+
+    </StackPanel>
+  </ScrollViewer>
+</Window>
