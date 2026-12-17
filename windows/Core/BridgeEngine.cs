@@ -171,6 +171,7 @@ public sealed class BridgeEngine : IDisposable
             _player = new AudioPlayer();
             _udp.PacketReceived += OnAudioPacket;
             _player.Start(_outputDevice, _latencyMs);
+            LogPlaybackTarget();
             Log?.Invoke("Host started — listening for audio stream…");
             if (_peerEndpoint is { } ep)
             {
@@ -249,6 +250,23 @@ public sealed class BridgeEngine : IDisposable
             _udp.SendRaw(hole, target);
             try { await Task.Delay(1000, ct); } catch { break; }
         }
+    }
+
+    /// <summary>Logs where host audio is actually rendering (device, volume, mute).</summary>
+    private void LogPlaybackTarget()
+    {
+        try
+        {
+            using var en = new MMDeviceEnumerator();
+            MMDevice? owned = null;
+            var d = _outputDevice;
+            if (d == null)
+                d = owned = en.GetDefaultAudioEndpoint(DataFlow.Render, NAudio.CoreAudioApi.Role.Multimedia);
+            var vol = d.AudioEndpointVolume;
+            Log?.Invoke($"Playing to: {d.FriendlyName} (volume {Math.Round(vol.MasterVolumeLevelScalar * 100)}%, muted: {vol.Mute})");
+            owned?.Dispose();
+        }
+        catch (Exception ex) { Log?.Invoke("Output device info unavailable: " + ex.Message); }
     }
 
     private bool _loggedAudioData;

@@ -37,7 +37,7 @@ public partial class MainWindow : Window
             if (DeviceCombo.SelectedIndex >= 0 && DeviceCombo.SelectedIndex < _btDevices.Count)
                 _engine.ConnectTo(_btDevices[DeviceCombo.SelectedIndex].Address);
         };
-        StartButton.Click += (_, _) => { ApplyDevices(); _engine.Start(); };
+        StartButton.Click += (_, _) => { RefreshAudioDevices(); ApplyDevices(); _engine.Start(); };
         StopButton.Click += (_, _) => _engine.Stop();
         LatencyCombo.SelectionChanged += (_, _) => ApplyLatency();
 
@@ -65,6 +65,8 @@ public partial class MainWindow : Window
 
     private void RefreshAudioDevices()
     {
+        var outSel = OutputDeviceCombo.SelectedItem as string;
+        var capSel = CaptureDeviceCombo.SelectedItem as string;
         _audioDevices.Clear();
         OutputDeviceCombo.Items.Clear();
         CaptureDeviceCombo.Items.Clear();
@@ -81,8 +83,10 @@ public partial class MainWindow : Window
             }
         }
         catch (Exception ex) { AppendLog("Audio device enumeration failed: " + ex.Message); }
-        OutputDeviceCombo.SelectedIndex = 0;
-        CaptureDeviceCombo.SelectedIndex = 0;
+        var outIdx = outSel == null ? -1 : OutputDeviceCombo.Items.IndexOf(outSel);
+        var capIdx = capSel == null ? -1 : CaptureDeviceCombo.Items.IndexOf(capSel);
+        OutputDeviceCombo.SelectedIndex = outIdx >= 0 ? outIdx : 0;
+        CaptureDeviceCombo.SelectedIndex = capIdx >= 0 ? capIdx : 0;
     }
 
     private void RefreshBluetoothDevices()

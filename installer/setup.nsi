@@ -4,7 +4,7 @@
 !include "MUI2.nsh"
 
 !define PRODUCT_NAME    "AudioBridge"
-!define PRODUCT_VERSION "1.0.0"
+!define PRODUCT_VERSION "1.0.1"
 !define PRODUCT_PUBLISHER "AudioBridge"
 !define PRODUCT_WEB     "https://github.com/audiobridge"
 !define UNINST_KEY      "Software\Microsoft\Windows\CurrentVersion\Uninstall\AudioBridge"

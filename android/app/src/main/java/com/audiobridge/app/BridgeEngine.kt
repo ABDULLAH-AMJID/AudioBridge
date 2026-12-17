@@ -50,6 +50,7 @@ class BridgeEngine(private val appContext: Context) {
     // Local-speaker mute (Client role): saved media volume, restored on stop.
     private var savedMusicVolume: Int? = null
     @Volatile private var probeActive = false
+    private var volumeGuardLogged = false
     private var focusRequest: AudioFocusRequest? = null
 
     init {
@@ -205,6 +206,7 @@ class BridgeEngine(private val appContext: Context) {
      * restore the volume so streaming keeps working.
      */
     private fun validateLocalMute() {
+        volumeGuardLogged = false
         Thread {
             var muted = false
             try {
@@ -317,6 +319,14 @@ class BridgeEngine(private val appContext: Context) {
         Thread {
             while (pingRunning) {
                 bt.send(Protocol.ping(System.currentTimeMillis()))
+                // Volume keys must not undo the streaming mute.
+                if (savedMusicVolume != null && (audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0) != 0) {
+                    try { audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0) } catch (_: Exception) {}
+                    if (!volumeGuardLogged) {
+                        volumeGuardLogged = true
+                        log("Volume key ignored — speaker stays muted while streaming.")
+                    }
+                }
                 try {
                     Thread.sleep(2000)
                 } catch (e: InterruptedException) {

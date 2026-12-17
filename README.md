@@ -15,7 +15,7 @@ network for minimum delay.
 Pre-built installers are on the
 [**Releases**](https://github.com/ABDULLAH-AMJID/AudioBridge/releases) page:
 
-- **Windows:** `AudioBridge-Setup-1.0.0.exe` (Windows 10/11, x64)
+- **Windows:** `AudioBridge-Setup-1.0.1.exe` (Windows 10/11, x64)
 - **Android:** `AudioBridge.apk` (Android 10+, API 29+)
 
 ---
@@ -24,7 +24,7 @@ Pre-built installers are on the
 
 | Platform | File | Notes |
 |---|---|---|
-| Windows | `AudioBridge-Setup-1.0.0.exe` | Installs to `%LOCALAPPDATA%\AudioBridge`, creates Start-menu + desktop shortcuts, adds an Uninstall entry. Shows one UAC prompt — the installer needs it to add the firewall rule that lets audio stream in. |
+| Windows | `AudioBridge-Setup-1.0.1.exe` | Installs to `%LOCALAPPDATA%\AudioBridge`, creates Start-menu + desktop shortcuts, adds an Uninstall entry. Shows one UAC prompt — the installer needs it to add the firewall rule that lets audio stream in. |
 | Android | `AudioBridge.apk` | Android 10 (API 29) or newer. Enable *Install unknown apps* for your file manager/browser when prompted. |
 
 ---
@@ -109,7 +109,7 @@ property of Bluetooth audio itself and applies to any app.
 cd windows
 dotnet publish -c Release -r win-x64 --self-contained true -o ../dist/win
 cd ../installer
-makensis setup.nsi        # packs ../dist/win into AudioBridge-Setup-1.0.0.exe
+makensis setup.nsi        # packs ../dist/win into AudioBridge-Setup-1.0.1.exe
 ```
 
 **Android** — needs JDK 17 and the Android SDK (API 34):
