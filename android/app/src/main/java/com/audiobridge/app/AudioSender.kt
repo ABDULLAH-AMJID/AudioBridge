@@ -23,6 +23,7 @@ class AudioSender(
     private val peerAddress: () -> InetAddress?,
     private val onActivity: (Boolean) -> Unit,
     private val onLog: (String) -> Unit,
+    private val onProjectionRevoked: () -> Unit = {},
 ) {
     @Volatile private var running = false
     private var record: AudioRecord? = null
@@ -52,7 +53,8 @@ class AudioSender(
     var packetsSent = 0L
         private set
 
-    fun start() {
+    /** Starts capture. Returns false if initialization failed (engine must roll back). */
+    fun start(): Boolean {
         val config = AudioPlaybackCaptureConfiguration.Builder(projection)
             .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
             .addMatchingUsage(AudioAttributes.USAGE_GAME)
@@ -77,7 +79,7 @@ class AudioSender(
         if (rec.state != AudioRecord.STATE_INITIALIZED) {
             rec.release()
             onLog("⚠ AudioRecord failed to initialize — is another app holding the mic?")
-            return
+            return false
         }
 
         projection.registerCallback(object : MediaProjection.Callback() {
@@ -85,24 +87,27 @@ class AudioSender(
                 if (running) {
                     onLog("Screen-capture consent revoked — capture stopped.")
                     stop()
+                    onProjectionRevoked()
                 }
             }
         }, null)
 
         record = rec
-        // Bind the advertised port so the host's hole-punch packets arrive
-        // here and our audio leaves from the same port the host punches to.
+        // Bind the advertised port: punch packets arrive here and audio leaves
+        // from the same port the peer punches to. No silent fallback — HELLO
+        // advertises this port, so an ephemeral port would break the path.
         socket = try {
             DatagramSocket(BridgeConst.UDP_PORT)
         } catch (e: Exception) {
-            onLog("⚠ UDP port ${BridgeConst.UDP_PORT} busy — punch detection unavailable.")
-            DatagramSocket()
+            rec.release()
+            record = null
+            onLog("⚠ UDP port ${BridgeConst.UDP_PORT} is busy — close the app using it and retry.")
+            return false
         }
         running = true
         packetsSent = 0
 
         rec.startRecording()
-        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
 
         // Watchdog: if reads stall (no frames at all) still fire the silence event.
         watchdog = Timer("ab-activity", true).apply {
@@ -136,20 +141,28 @@ class AudioSender(
         }.apply { isDaemon = true; name = "ab-punch"; start() }
 
         thread = Thread {
-            val buf = ByteArray(BridgeConst.FRAME_BYTES)
+            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+            val frame = ByteArray(BridgeConst.FRAME_BYTES)
+            var have = 0
             while (running) {
-                val n = rec.read(buf, 0, buf.size)
-                if (n <= 0) {
-                    if (!running) break
+                val n = rec.read(frame, have, frame.size - have)
+                if (n < 0) {
+                    onLog("Capture read error ($n) — audio capture stopped.")
+                    break
+                }
+                if (n == 0) {
                     try { Thread.sleep(5) } catch (e: InterruptedException) { break }
                     continue
                 }
+                have += n
+                if (have < frame.size) continue   // accumulate to one exact 5 ms frame
+                have = 0
 
                 // Activity detection on PCM16 peak (threshold ≈ 0.008 full scale).
                 var peak = 0
                 var i = 0
-                while (i + 1 < n) {
-                    val v = (buf[i].toInt() and 0xff) or (buf[i + 1].toInt() shl 8)
+                while (i + 1 < frame.size) {
+                    val v = (frame[i].toInt() and 0xff) or (frame[i + 1].toInt() shl 8)
                     val s = if (v >= 32768) v - 65536 else v
                     val a = if (s < 0) -s else s
                     if (a > peak) peak = a
@@ -167,15 +180,27 @@ class AudioSender(
 
                 val peer = peerAddress() ?: continue
                 try {
-                    socket?.send(DatagramPacket(buf, n, peer, BridgeConst.UDP_PORT))
+                    // Canonical wire packet: [seq:u32 LE][timestamp:u64 LE][len:u16 LE][PCM16]
+                    val pkt = ByteArray(14 + frame.size)
+                    pkt[0] = (seq and 0xff).toByte()
+                    pkt[1] = ((seq shr 8) and 0xff).toByte()
+                    pkt[2] = ((seq shr 16) and 0xff).toByte()
+                    pkt[3] = ((seq shr 24) and 0xff).toByte()
+                    for (b in 0 until 8) pkt[4 + b] = ((now shr (8 * b)) and 0xff).toByte()
+                    pkt[12] = (frame.size and 0xff).toByte()
+                    pkt[13] = ((frame.size shr 8) and 0xff).toByte()
+                    System.arraycopy(frame, 0, pkt, 14, frame.size)
+                    socket?.send(DatagramPacket(pkt, pkt.size, peer, BridgeConst.UDP_PORT))
                     packetsSent++
                     if (packetsSent == 1L)
                         onLog("First audio packet sent to ${peer.hostAddress}:${BridgeConst.UDP_PORT}")
+                    seq++
                 } catch (e: Exception) { /* network hiccup — frame dropped */ }
             }
         }.apply { isDaemon = true; name = "ab-capture"; start() }
 
         onLog("System audio capture started (48 kHz stereo, 5 ms frames).")
+        return true
     }
 
     fun stop() {

@@ -11,7 +11,7 @@ package com.audiobridge.app
 class JitterBuffer(private val minDepth: Int) {
 
     private val map = LinkedHashMap<Int, ByteArray>()
-    private var nextSeq = -1
+    private var nextSeq = 0L          // u32 sequence in unsigned-long space (wrap-safe)
     private var started = false
     private var armed = false
 
@@ -24,15 +24,20 @@ class JitterBuffer(private val minDepth: Int) {
 
     fun push(seq: Int, data: ByteArray) {
         synchronized(map) {
-            if (!started) { nextSeq = seq; started = true }
-            if (seq < nextSeq) {
+            val seqU = seq.toLong() and 0xFFFFFFFFL
+            if (!started) { nextSeq = seqU; started = true }
+            if (seqU < nextSeq) {
                 // Far behind ⇒ sender restarted its sequence; resync.
-                if (nextSeq - seq > 1000) { map.clear(); nextSeq = seq }
+                if (nextSeq - seqU > 1000L) { map.clear(); nextSeq = seqU }
                 else return // late / duplicate
             }
-            if (map.size > 500) { map.clear(); nextSeq = seq } // overflow resync
+            if (map.size > 250) { map.clear(); nextSeq = seqU } // overflow resync (matches Windows)
             map[seq] = data
             received++
+            // Arm as soon as the pre-buffer depth is reached. The playout
+            // thread waits on isArmed before ever calling pop(), so arming
+            // must happen here — otherwise playback deadlocks (audit AB-02).
+            if (!armed && map.size >= minDepth) armed = true
         }
     }
 
@@ -43,7 +48,8 @@ class JitterBuffer(private val minDepth: Int) {
                 if (map.size < minDepth) return null
                 armed = true
             }
-            map.remove(nextSeq)?.let {
+            val expect = (nextSeq and 0xFFFFFFFFL).toInt()
+            map.remove(expect)?.let {
                 nextSeq++
                 played++
                 return it
@@ -59,6 +65,7 @@ class JitterBuffer(private val minDepth: Int) {
     fun reset() {
         synchronized(map) {
             map.clear(); started = false; armed = false
+            nextSeq = 0L
             received = 0; lost = 0; played = 0
         }
     }

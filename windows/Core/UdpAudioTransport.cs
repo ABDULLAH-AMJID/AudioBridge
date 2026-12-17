@@ -18,7 +18,13 @@ public sealed class UdpAudioTransport : IDisposable
     public long Sent { get; private set; }
     public long Received { get; private set; }
 
+    /// <summary>When set, only datagrams from this IP are accepted (session binding).</summary>
+    public IPAddress? PeerAddress { get; set; }
+
     public event Action<uint, byte[]>? PacketReceived;
+
+    /// <summary>Resets per-session counters (call at stream start).</summary>
+    public void ResetCounters() { Sent = 0; Received = 0; }
 
     public void StartListener(int port)
     {
@@ -39,10 +45,13 @@ public sealed class UdpAudioTransport : IDisposable
             catch { continue; }
 
             var data = result.Buffer;
-            if (data.Length < 14) continue;
+            // Only accept audio from the Bluetooth-negotiated peer (audit AB-09).
+            if (PeerAddress != null && !result.RemoteEndPoint.Address.Equals(PeerAddress)) continue;
+            // Strict framing: exact datagram size and exact 5 ms payload only.
+            if (data.Length != 14 + AudioFormat.FrameBytes) continue;
             uint seq = BitConverter.ToUInt32(data, 0);
             ushort len = BitConverter.ToUInt16(data, 12);
-            if (data.Length < 14 + len) continue;
+            if (len != AudioFormat.FrameBytes) continue;
             var payload = new byte[len];
             Buffer.BlockCopy(data, 14, payload, 0, len);
             Received++;

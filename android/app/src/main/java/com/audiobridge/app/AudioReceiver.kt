@@ -12,6 +12,7 @@ import java.net.DatagramSocket
  * (routes to the wired earphone / Bluetooth earbuds connected to this phone).
  */
 class AudioReceiver(
+    private val peerIp: String? = null,
     private val minDepthFrames: Int,
     private val onStats: (received: Long, lost: Long) -> Unit,
     private val onLog: (String) -> Unit,
@@ -28,11 +29,17 @@ class AudioReceiver(
 
     val packetsLost get() = jitter.lost
 
-    fun start() {
+    /** Starts playback. Returns false if initialization failed (engine must roll back). */
+    fun start(): Boolean {
         jitter = JitterBuffer(minDepthFrames)
-        running = true
 
-        val s = DatagramSocket(BridgeConst.UDP_PORT)
+        val s = try {
+            DatagramSocket(BridgeConst.UDP_PORT)
+        } catch (e: Exception) {
+            onLog("⚠ UDP port ${BridgeConst.UDP_PORT} is busy — close the app using it and retry.")
+            return false
+        }
+        running = true
         s.receiveBufferSize = 512 * 1024
         socket = s
 
@@ -45,12 +52,15 @@ class AudioReceiver(
                 } catch (e: Exception) {
                     if (running) continue else break
                 }
+                // Only accept audio from the Bluetooth-negotiated peer (audit AB-09).
+                if (peerIp != null && pkt.address.hostAddress != peerIp) continue
                 val len = pkt.length
-                if (len < 14) continue
+                // Strict framing: exact datagram size and exact 5 ms payload only.
+                if (len != 14 + BridgeConst.FRAME_BYTES) continue
                 val seq = readU32Le(pkt.data, 0)
                 val payloadLen = (pkt.data[12].toInt() and 0xff) or
                     ((pkt.data[13].toInt() and 0xff) shl 8)
-                if (payloadLen <= 0 || len < 14 + payloadLen) continue
+                if (payloadLen != BridgeConst.FRAME_BYTES) continue
                 val payload = pkt.data.copyOfRange(14, 14 + payloadLen)
                 jitter.push(seq, payload)
                 packetsReceived++
@@ -76,6 +86,14 @@ class AudioReceiver(
             .setTransferMode(AudioTrack.MODE_STREAM)
             .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
             .build()
+        if (t.state != AudioTrack.STATE_INITIALIZED) {
+            running = false
+            try { t.release() } catch (e: Exception) {}
+            try { s.close() } catch (e: Exception) {}
+            socket = null
+            onLog("⚠ AudioTrack failed to initialize.")
+            return false
+        }
         track = t
         t.play()
 
@@ -89,12 +107,18 @@ class AudioReceiver(
                 }
                 val frame = jitter.pop() ?: silence
                 try {
-                    t.write(frame, 0, frame.size)
+                    var off = 0
+                    while (running && off < frame.size) {
+                        val w = t.write(frame, off, frame.size - off)
+                        if (w <= 0) break
+                        off += w
+                    }
                 } catch (e: Exception) { break }
             }
         }.apply { isDaemon = true; name = "ab-playout"; start() }
 
         onLog("Audio playback started (pre-buffer ${minDepthFrames * BridgeConst.FRAME_MS} ms).")
+        return true
     }
 
     fun stop() {
@@ -102,12 +126,12 @@ class AudioReceiver(
         running = false
         try { socket?.close() } catch (e: Exception) {}
         socket = null
+        try { udpThread?.join(400) } catch (e: Exception) {}
+        try { playThread?.join(400) } catch (e: Exception) {}
+        udpThread = null
+        playThread = null
         try { track?.stop() } catch (e: Exception) {}
         try { track?.release() } catch (e: Exception) {}
         track = null
-        try { udpThread?.join(500) } catch (e: Exception) {}
-        try { playThread?.join(500) } catch (e: Exception) {}
-        udpThread = null
-        playThread = null
     }
 }

@@ -28,8 +28,8 @@ public partial class MainWindow : Window
         _engine.StateChanged += RefreshUi;
         _engine.StartListening();
 
-        RoleHostRadio.IsCheckedChanged += (_, _) => { if (RoleHostRadio.IsChecked == true) _engine.Role = BridgeRole.Host; };
-        RoleClientRadio.IsCheckedChanged += (_, _) => { if (RoleClientRadio.IsChecked == true) _engine.Role = BridgeRole.Client; };
+        RoleHostRadio.IsCheckedChanged += (_, _) => { if (RoleHostRadio.IsChecked == true) { _engine.Role = BridgeRole.Host; _engine.ResendHello(); } };
+        RoleClientRadio.IsCheckedChanged += (_, _) => { if (RoleClientRadio.IsChecked == true) { _engine.Role = BridgeRole.Client; _engine.ResendHello(); } };
 
         RefreshDevicesButton.Click += (_, _) => RefreshBluetoothDevices();
         ConnectButton.Click += (_, _) =>
@@ -133,6 +133,11 @@ public partial class MainWindow : Window
                 StartButton.IsEnabled = false;
                 StopButton.IsEnabled = false;
             }
+
+            // Role can't change mid-session (engine freezes it while running) —
+            // keep the UI honest by disabling the radios during a stream.
+            RoleHostRadio.IsEnabled = !_engine.IsRunning;
+            RoleClientRadio.IsEnabled = !_engine.IsRunning;
 
             PeerInfoText.Text = _engine.PeerName != null
                 ? $"Connected to: {_engine.PeerName} ({_engine.PeerIp})"

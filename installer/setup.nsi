@@ -4,9 +4,9 @@
 !include "MUI2.nsh"
 
 !define PRODUCT_NAME    "AudioBridge"
-!define PRODUCT_VERSION "1.0.1"
+!define PRODUCT_VERSION     "1.0.2"
 !define PRODUCT_PUBLISHER "AudioBridge"
-!define PRODUCT_WEB     "https://github.com/audiobridge"
+!define PRODUCT_WEB     "https://github.com/ABDULLAH-AMJID/AudioBridge"
 !define UNINST_KEY      "Software\Microsoft\Windows\CurrentVersion\Uninstall\AudioBridge"
 !define APPREG_KEY      "Software\AudioBridge"
 
@@ -35,7 +35,8 @@ VIAddVersionKey /LANG=0 "LegalCopyright"   "(c) 2026 ${PRODUCT_PUBLISHER}"
 !define MUI_FINISHPAGE_RUN_TEXT "Launch ${PRODUCT_NAME} now"
 
 !insertmacro MUI_PAGE_WELCOME
-!insertmacro MUI_PAGE_DIRECTORY
+; No directory page: the app always installs to $LOCALAPPDATA\AudioBridge so
+; the uninstaller's RMDir /r can never delete a user-chosen shared folder.
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
@@ -58,7 +59,9 @@ Section "AudioBridge program" SecMain
     ; Firewall: allow inbound UDP audio stream (port 47821).
     ; Without this rule Windows silently drops the phone's audio packets.
     ExecWait '"$WINDIR\System32\netsh.exe" advfirewall firewall delete rule name=AudioBridge-UDP47821'
-    ExecWait '"$WINDIR\System32\netsh.exe" advfirewall firewall add rule name=AudioBridge-UDP47821 dir=in action=allow protocol=UDP localport=47821'
+    ; Least privilege: the hole is limited to THIS app's exe (audio arrives at
+    ; AudioBridge.exe's socket on UDP 47821, nothing else needs inbound).
+    ExecWait '"$WINDIR\System32\netsh.exe" advfirewall firewall add rule name=AudioBridge-UDP47821 dir=in action=allow protocol=UDP localport=47821 program=$\"$INSTDIR\AudioBridge.exe$\"'
 
     ; App paths / registration
     WriteRegStr HKCU "${APPREG_KEY}" "InstallDir" "$INSTDIR"

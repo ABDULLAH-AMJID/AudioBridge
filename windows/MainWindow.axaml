@@ -74,7 +74,7 @@
           <TextBlock Text="Live stats" FontSize="16" FontWeight="SemiBold"/>
           <Grid ColumnDefinitions="*,*,*,*">
             <StackPanel Grid.Column="0" Margin="0,0,10,0">
-              <TextBlock Text="Latency" Opacity="0.6"/>
+              <TextBlock Text="BT RTT/2" Opacity="0.6" ToolTip.Tip="Bluetooth control-channel round-trip ÷ 2 (audio itself rides Wi-Fi/USB)"/>
               <TextBlock x:Name="LatencyText" Text="—" FontSize="18" FontWeight="SemiBold"/>
             </StackPanel>
             <StackPanel Grid.Column="1" Margin="0,0,10,0">

@@ -15,7 +15,7 @@ network for minimum delay.
 Pre-built installers are on the
 [**Releases**](https://github.com/ABDULLAH-AMJID/AudioBridge/releases) page:
 
-- **Windows:** `AudioBridge-Setup-1.0.1.exe` (Windows 10/11, x64)
+- **Windows:** `AudioBridge-Setup-1.0.2.exe` (Windows 10/11, x64)
 - **Android:** `AudioBridge.apk` (Android 10+, API 29+)
 
 ---
@@ -24,7 +24,7 @@ Pre-built installers are on the
 
 | Platform | File | Notes |
 |---|---|---|
-| Windows | `AudioBridge-Setup-1.0.1.exe` | Installs to `%LOCALAPPDATA%\AudioBridge`, creates Start-menu + desktop shortcuts, adds an Uninstall entry. Shows one UAC prompt — the installer needs it to add the firewall rule that lets audio stream in. |
+| Windows | `AudioBridge-Setup-1.0.2.exe` | Installs to `%LOCALAPPDATA%\AudioBridge`, creates Start-menu + desktop shortcuts, adds an Uninstall entry. Shows one UAC prompt — the installer needs it to add the firewall rule that lets audio stream in. |
 | Android | `AudioBridge.apk` | Android 10 (API 29) or newer. Enable *Install unknown apps* for your file manager/browser when prompted. |
 
 ---
@@ -70,9 +70,9 @@ property of Bluetooth audio itself and applies to any app.
 
 ## Auto-pause details
 
-- **Windows Host:** pauses/resumes the actively playing media session via the
-  System Media Transport Controls (Spotify, browsers, VLC, Groove, …), with a
-  media-key fallback.
+- **Windows Host:** pauses/resumes *every* playing media session via the
+  System Media Transport Controls (Spotify, browsers, VLC, Groove, …), and
+  resumes exactly the ones it paused.
 - **Android Host:** requests transient audio focus, which pauses well-behaved
   media apps; focus is released when the stream's audio stops.
 
@@ -85,7 +85,8 @@ property of Bluetooth audio itself and applies to any app.
 | Connected but no audio | Press **Start** on *both* devices; check both are on the same Wi-Fi; check the log panel. |
 | Client can't capture audio | Re-grant the screen-capture dialog; some apps opt out of capture (rare). Android also requires the *Microphone* permission for the app. |
 | Stutter / high packet loss | Switch the preset to **Stable**, move closer to the router, or use 5 GHz Wi-Fi. |
-| Windows media doesn't pause | A few apps ignore SMTC — the media-key fallback path engages automatically. |
+| Same Wi-Fi but still no audio | Some routers (hostels/hotels) enable **AP/client isolation** — disable it in the router settings, or use a mobile hotspot instead. |
+| Windows media doesn't pause | A few apps (some games/browsers) don't expose SMTC — those can't be auto-paused. |
 
 ## Technical summary
 
@@ -109,7 +110,7 @@ property of Bluetooth audio itself and applies to any app.
 cd windows
 dotnet publish -c Release -r win-x64 --self-contained true -o ../dist/win
 cd ../installer
-makensis setup.nsi        # packs ../dist/win into AudioBridge-Setup-1.0.1.exe
+makensis setup.nsi        # packs ../dist/win into AudioBridge-Setup-1.0.2.exe
 ```
 
 **Android** — needs JDK 17 and the Android SDK (API 34):

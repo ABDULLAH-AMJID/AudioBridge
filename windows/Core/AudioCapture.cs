@@ -6,8 +6,8 @@ namespace AudioBridge.Core;
 
 /// <summary>
 /// Captures the full system audio mix of a render device via WASAPI loopback
-/// and emits fixed 20 ms PCM frames (48 kHz stereo float) plus audio-activity events.
-/// Any native loopback format (rate / channels) is converted to the Opus format:
+/// and emits fixed 5 ms PCM frames (48 kHz stereo float) plus audio-activity events.
+/// Any native loopback format (rate / channels) is converted to the wire format:
 /// BufferedWaveProvider → float sample provider → resample → stereo → frame packer.
 /// </summary>
 public sealed class AudioCapture : IDisposable
@@ -23,7 +23,7 @@ public sealed class AudioCapture : IDisposable
     private long _lastActiveTicks;
     private readonly System.Threading.Timer _silenceTimer;
 
-    /// <summary>Raised with one 20 ms PCM frame (interleaved stereo floats).</summary>
+    /// <summary>Raised with one 5 ms PCM frame (interleaved stereo floats).</summary>
     public event Action<float[]>? FrameReady;
 
     /// <summary>Raised when real (non-silent) audio starts / stops.</summary>
@@ -49,6 +49,10 @@ public sealed class AudioCapture : IDisposable
         {
             BufferDuration = TimeSpan.FromSeconds(1),
             DiscardOnBufferOverflow = true,
+            // ReadFully=false: Read() returns only real captured samples (never
+            // zero-padded), so the pull loop is paced by the audio clock instead
+            // of flooding UDP with synthetic silence frames (audit AB-03).
+            ReadFully = false,
         };
 
         ISampleProvider sp = _buffered.ToSampleProvider();

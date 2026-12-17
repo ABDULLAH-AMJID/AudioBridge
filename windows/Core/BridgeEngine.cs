@@ -15,7 +15,19 @@ public enum BridgeRole { Host, Client }
 /// </summary>
 public sealed class BridgeEngine : IDisposable
 {
-    public BridgeRole Role { get; set; } = BridgeRole.Host;
+    private BridgeRole _role = BridgeRole.Host;
+    private BridgeRole? _activeRole;
+
+    /// <summary>
+    /// Configured role. Frozen while streaming: changing it mid-session would
+    /// make Stop() tear down the wrong resources (audit AB-003).
+    /// </summary>
+    public BridgeRole Role
+    {
+        get => _role;
+        set { if (!IsRunning) _role = value; }
+    }
+
     public bool IsConnected { get; private set; }
     public bool IsRunning { get; private set; }
     public string? PeerName { get; private set; }
@@ -141,8 +153,16 @@ public sealed class BridgeEngine : IDisposable
         IsConnected = false;
         PeerName = null;
         PeerIp = null;
-        _peerEndpoint = null;
         Log?.Invoke(reason);
+        if (IsRunning)
+        {
+            // Bluetooth is the only control channel — without it the stream
+            // cannot be commanded. Stop cleanly and resume any media this
+            // session paused (audit AB-004 / zombie stream).
+            Log?.Invoke("Bluetooth lost — stopping stream.");
+            Stop();
+        }
+        _peerEndpoint = null;
         StateChanged?.Invoke();
     }
 
@@ -164,32 +184,63 @@ public sealed class BridgeEngine : IDisposable
 
         IsRunning = true;
         StartedAt = DateTime.Now;
-        _udp.StartListener(UdpAudioTransport.DefaultPort);
-
-        if (Role == BridgeRole.Host)
+        _activeRole = Role;
+        _udp.ResetCounters();
+        _udp.PeerAddress = _peerEndpoint?.Address;
+        try
         {
-            _player = new AudioPlayer();
-            _udp.PacketReceived += OnAudioPacket;
-            _player.Start(_outputDevice, _latencyMs);
-            LogPlaybackTarget();
-            Log?.Invoke("Host started — listening for audio stream…");
-            if (_peerEndpoint is { } ep)
+            _udp.StartListener(UdpAudioTransport.DefaultPort);
+
+            if (_activeRole == BridgeRole.Host)
             {
-                _punchCts = new CancellationTokenSource();
-                _ = PunchLoop(ep, _punchCts.Token);
+                _player = new AudioPlayer();
+                _udp.PacketReceived += OnAudioPacket;
+                _player.Start(_outputDevice, _latencyMs);
+                LogPlaybackTarget();
+                Log?.Invoke("Host started — listening for audio stream…");
+                if (_peerEndpoint is { } ep)
+                {
+                    _punchCts = new CancellationTokenSource();
+                    _ = PunchLoop(ep, _punchCts.Token);
+                }
+            }
+            else
+            {
+                _capture = new AudioCapture();
+                _capture.FrameReady += OnCaptureFrame;
+                _capture.AudioActivityChanged += OnAudioActivity;
+                _capture.Start(_captureDevice);
+                _pingCts = new CancellationTokenSource();
+                _ = PingLoop(_pingCts.Token);
+                Log?.Invoke("Client started — capturing system audio…");
             }
         }
-        else
+        catch (Exception ex)
         {
-            _capture = new AudioCapture();
-            _capture.FrameReady += OnCaptureFrame;
-            _capture.AudioActivityChanged += OnAudioActivity;
-            _capture.Start(_captureDevice);
-            _pingCts = new CancellationTokenSource();
-            _ = PingLoop(_pingCts.Token);
-            Log?.Invoke("Client started — capturing system audio…");
+            RollbackStart();
+            Log?.Invoke("Start failed: " + ex.Message);
         }
         StateChanged?.Invoke();
+    }
+
+    /// <summary>Undoes a partially completed Start() so IsRunning never lies (audit AB-018).</summary>
+    private void RollbackStart()
+    {
+        IsRunning = false;
+        _punchCts?.Cancel(); _punchCts = null;
+        _pingCts?.Cancel(); _pingCts = null;
+        _udp.PacketReceived -= OnAudioPacket;
+        try { _capture?.Dispose(); } catch { /* partial init */ }
+        _capture = null;
+        try { _player?.Dispose(); } catch { /* partial init */ }
+        _player = null;
+        _activeRole = null;
+    }
+
+    /// <summary>Re-announces this device after a role change so the peer sees the new role (audit H3).</summary>
+    public void ResendHello()
+    {
+        if (IsConnected) SendHello();
     }
 
     public void Stop()
@@ -200,7 +251,7 @@ public sealed class BridgeEngine : IDisposable
         _punchCts?.Cancel();
         _punchCts = null;
 
-        if (Role == BridgeRole.Client)
+        if ((_activeRole ?? Role) == BridgeRole.Client)
         {
             _bt.Send(ControlMessage.AudioStop().ToJson());
             _capture?.Dispose();
@@ -217,6 +268,8 @@ public sealed class BridgeEngine : IDisposable
                 _ = _mediaPause.ResumeAsync();
             }
         }
+        _activeRole = null;
+        _udp.PeerAddress = null;
         Log?.Invoke("Streaming stopped.");
         StateChanged?.Invoke();
     }

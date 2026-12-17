@@ -47,6 +47,11 @@ class BridgeEngine(private val appContext: Context) {
 
     private val audioManager = appContext.getSystemService(AudioManager::class.java)
 
+    // Held while streaming so Wi-Fi doesn't sleep and the CPU stays awake
+    // when the screen turns off (audit H2).
+    private var wifiLock: android.net.wifi.WifiManager.WifiLock? = null
+    private var wakeLock: android.os.PowerManager.WakeLock? = null
+
     // Local-speaker mute (Client role): saved media volume, restored on stop.
     private var savedMusicVolume: Int? = null
     @Volatile private var probeActive = false
@@ -162,14 +167,23 @@ class BridgeEngine(private val appContext: Context) {
 
         isRunning = true
         startedAtMillis = System.currentTimeMillis()
+        acquireStreamingLocks()
 
         if (role == Role.HOST) {
             val depth = maxOf(1, latencyMs / BridgeConst.FRAME_MS)
-            receiver = AudioReceiver(
+            val r = AudioReceiver(
+                peerIp = peerEndpoint?.address?.hostAddress,
                 minDepthFrames = depth,
                 onStats = { _, _ -> },
                 onLog = ::log,
-            ).also { it.start() }
+            )
+            if (!r.start()) {
+                isRunning = false
+                releaseStreamingLocks()
+                onStateChanged?.invoke()
+                return
+            }
+            receiver = r
             log("Host started — listening for audio stream…")
         } else {
             val p = proj ?: run {
@@ -178,7 +192,7 @@ class BridgeEngine(private val appContext: Context) {
                 return
             }
             projection = p
-            sender = AudioSender(
+            val s = AudioSender(
                 projection = p,
                 peerAddress = { peerEndpoint?.address },
                 onActivity = { active ->
@@ -191,7 +205,22 @@ class BridgeEngine(private val appContext: Context) {
                     }
                 },
                 onLog = ::log,
-            ).also { it.start() }
+                onProjectionRevoked = {
+                    log("Screen-capture permission revoked — stopping.")
+                    stop()
+                },
+            )
+            if (!s.start()) {
+                // Transactional start: roll everything back on failure (audit AB-05/AB-06).
+                projection = null
+                try { p.stop() } catch (e: Exception) {}
+                isRunning = false
+                releaseStreamingLocks()
+                log("⚠ Client start failed — capture could not initialize.")
+                onStateChanged?.invoke()
+                return
+            }
+            sender = s
             startPingLoop()
             log("Client started — capturing system audio…")
             validateLocalMute()
@@ -209,13 +238,14 @@ class BridgeEngine(private val appContext: Context) {
         volumeGuardLogged = false
         Thread {
             var muted = false
+            var saved = -1
             try {
                 val am = audioManager ?: return@Thread
                 if (am.isVolumeFixed) {
                     log("⚠ Fixed-volume device — local speaker not muted.")
                     return@Thread
                 }
-                val saved = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                saved = am.getStreamVolume(AudioManager.STREAM_MUSIC)
                 if (saved == 0) {
                     log("Media volume already 0.")
                     return@Thread
@@ -227,21 +257,47 @@ class BridgeEngine(private val appContext: Context) {
                 playProbeTone()
                 val peak = sender?.endProbe() ?: 0
                 probeActive = false
-                if (peak > 262) {
+                if (peak > 262 && isRunning && role == Role.CLIENT) {
                     savedMusicVolume = saved
                     log("Local speaker muted — sound plays on the other device.")
                 } else {
+                    // Capture can't hear through the mute, or the session ended
+                    // during the probe — restore immediately either way.
                     am.setStreamVolume(AudioManager.STREAM_MUSIC, saved, 0)
                     muted = false
-                    log("⚠ This phone can't mute while streaming — sound will also play on the phone. Lower phone volume manually if needed.")
+                    if (isRunning && role == Role.CLIENT)
+                        log("⚠ This phone can't mute while streaming — sound will also play on the phone. Lower phone volume manually if needed.")
                 }
             } catch (e: Exception) {
                 probeActive = false
                 log("Mute check failed: ${e.message}")
             } finally {
-                if (muted && savedMusicVolume == null) restoreLocalVolume()
+                // Guaranteed restoration for every failure/interleaving path:
+                // if we muted but never handed ownership to savedMusicVolume,
+                // put the user's volume back here (audit AB-05).
+                if (muted && saved > 0 && savedMusicVolume == null) {
+                    try { audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, saved, 0) } catch (e: Exception) {}
+                }
             }
         }.start()
+    }
+
+    private fun acquireStreamingLocks() {
+        try {
+            val wm = appContext.getSystemService(android.net.wifi.WifiManager::class.java)
+            wifiLock = wm?.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "AudioBridge:wifi")
+                ?.apply { acquire() }
+            val pm = appContext.getSystemService(android.os.PowerManager::class.java)
+            wakeLock = pm?.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "AudioBridge:cpu")
+                ?.apply { acquire(10 * 60 * 60 * 1000L) } // 10 h safety cap
+        } catch (e: Exception) { /* locks are best-effort */ }
+    }
+
+    private fun releaseStreamingLocks() {
+        try { wifiLock?.release() } catch (e: Exception) {}
+        wifiLock = null
+        try { wakeLock?.release() } catch (e: Exception) {}
+        wakeLock = null
     }
 
     private fun restoreLocalVolume() {
@@ -296,6 +352,7 @@ class BridgeEngine(private val appContext: Context) {
     private fun stopInternal(sendBye: Boolean) {
         isRunning = false
         pingRunning = false
+        releaseStreamingLocks()
         if (role == Role.CLIENT) {
             if (sendBye) bt.send(Protocol.audioStop())
             sender?.let { log("Packets sent this session: ${it.packetsSent}") }

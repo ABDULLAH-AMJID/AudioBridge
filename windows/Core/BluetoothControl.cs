@@ -15,6 +15,7 @@ public sealed class BluetoothControl : IDisposable
     private BluetoothListener? _listener;
     private Stream? _stream;
     private StreamWriter? _writer;
+    private readonly object _writeLock = new();
     private CancellationTokenSource? _cts;
     private volatile bool _disposed;
 
@@ -87,33 +88,51 @@ public sealed class BluetoothControl : IDisposable
     private void Attach(BluetoothClient client)
     {
         _client = client;
-        _stream = client.GetStream();
-        // UTF-8 without BOM — the Android side reads plain lines.
-        _writer = new StreamWriter(_stream, new UTF8Encoding(false)) { AutoFlush = true };
+        var stream = client.GetStream();
+        lock (_writeLock)
+        {
+            _stream = stream;
+            // UTF-8 without BOM — the Android side reads plain lines.
+            _writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true };
+        }
         Connected?.Invoke();
         _ = Task.Run(ReadLoop);
     }
 
     private void ReadLoop()
     {
+        Stream? mine;
+        lock (_writeLock) { mine = _stream; }
+        if (mine == null) return;
         try
         {
-            var reader = new StreamReader(_stream!, Encoding.UTF8, false);
+            // Line-framed reads are safe against partial RFCOMM chunks.
+            var reader = new StreamReader(mine, Encoding.UTF8, false);
             string? line;
             while ((line = reader.ReadLine()) != null)
                 MessageReceived?.Invoke(line);
         }
         catch { /* connection dropped */ }
-        bool wasConnected = _stream != null;
-        _stream = null;
-        _writer = null;
-        if (wasConnected && !_disposed)
+        // Only clear state if this reader still owns the active session —
+        // a newer connection must not be torn down by a stale reader.
+        bool owned = false;
+        lock (_writeLock)
+        {
+            if (ReferenceEquals(_stream, mine))
+            {
+                _stream = null;
+                _writer = null;
+                owned = true;
+            }
+        }
+        if (owned && !_disposed)
             Disconnected?.Invoke("Bluetooth connection closed");
     }
 
     public void Send(string json)
     {
-        try { _writer?.WriteLine(json); } catch { /* peer gone */ }
+        // StreamWriter is not thread-safe — serialize writes (audit AB-016).
+        try { lock (_writeLock) { _writer?.WriteLine(json); } } catch { /* peer gone */ }
     }
 
     /// <summary>Lists Bluetooth devices already paired with this PC.</summary>

@@ -71,6 +71,7 @@ class BtControl(private val appContext: Context) {
 
     fun connect(device: BluetoothDevice) {
         Thread {
+            if (isConnected || closed) return@Thread
             try {
                 try {
                     appContext.getSystemService(BluetoothManager::class.java)
@@ -86,8 +87,15 @@ class BtControl(private val appContext: Context) {
     }
 
     private fun attach(s: BluetoothSocket) {
-        socket = s
-        writer = BufferedWriter(OutputStreamWriter(s.outputStream, Charsets.UTF_8))
+        synchronized(this) {
+            // One session at a time — a competing connection is rejected.
+            if (isConnected) {
+                try { s.close() } catch (e: Exception) {}
+                return
+            }
+            socket = s
+            writer = BufferedWriter(OutputStreamWriter(s.outputStream, Charsets.UTF_8))
+        }
         listener?.onBtConnected()
         Thread {
             try {
@@ -97,10 +105,17 @@ class BtControl(private val appContext: Context) {
                     listener?.onBtMessage(line)
                 }
             } catch (e: Exception) { /* dropped */ }
-            val wasConnected = socket != null
-            socket = null
-            writer = null
-            if (wasConnected && !closed) listener?.onBtDisconnected("Bluetooth connection closed")
+            // Only clear state if this reader still owns the active session —
+            // a newer connection must not be torn down by a stale reader.
+            var owned = false
+            synchronized(this@BtControl) {
+                if (socket === s) {
+                    socket = null
+                    writer = null
+                    owned = true
+                }
+            }
+            if (owned && !closed) listener?.onBtDisconnected("Bluetooth connection closed")
         }.apply { isDaemon = true; name = "ab-bt-read"; start() }
     }
 

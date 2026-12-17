@@ -1,71 +1,79 @@
-using System.Runtime.InteropServices;
 using Windows.Media.Control;
 
 namespace AudioBridge.Core;
 
 /// <summary>
-/// Pauses / resumes the currently playing media session on this PC
-/// (System Media Transport Controls), with a media-key fallback.
-/// Remembers whether it actually paused something, so a resume only
-/// fires when a pause really happened.
+/// Pauses / resumes the media sessions on this PC via SMTC.
+/// Serialized so pause/resume transitions never interleave (audit H5);
+/// remembers exactly which sessions it paused and only resumes those.
+/// Never sends a blind play/pause key toggle — a toggle can just as easily
+/// resume an already-paused player (audit AB-008/H4).
 /// </summary>
 public sealed class MediaPause
 {
-    private GlobalSystemMediaTransportControlsSession? _pausedSession;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly List<GlobalSystemMediaTransportControlsSession> _pausedSessions = new();
     private bool _didPause;
 
     public async Task PauseAsync()
     {
+        await _gate.WaitAsync();
         try
         {
             var manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
             foreach (var s in manager.GetSessions())
             {
-                if (s.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing)
+                try
                 {
-                    bool ok = await s.TryPauseAsync();
-                    if (ok)
+                    // Only pause sessions that report Playing, and only record
+                    // the ones that confirmed the pause — that pair is exactly
+                    // what ResumeAsync will touch later.
+                    if (s.GetPlaybackInfo().PlaybackStatus ==
+                        GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing
+                        && await s.TryPauseAsync())
                     {
-                        _pausedSession = s;
+                        _pausedSessions.Add(s);
                         _didPause = true;
-                        return;
                     }
                 }
+                catch { /* session vanished mid-loop — skip it */ }
             }
-            // Nothing was playing — nothing to pause.
+            // Nothing confirmed as paused ⇒ resume stays a no-op (safety).
         }
         catch
         {
-            SendMediaKey();
-            _didPause = true;
+            // SMTC unavailable — media keeps playing; do NOT blind-toggle keys.
+        }
+        finally
+        {
+            _gate.Release();
         }
     }
 
     public async Task ResumeAsync()
     {
-        if (!_didPause) return;
-        _didPause = false;
+        await _gate.WaitAsync();
         try
         {
-            if (_pausedSession != null)
+            if (!_didPause) return;
+            _didPause = false;
+            foreach (var s in _pausedSessions)
             {
-                await _pausedSession.TryPlayAsync();
-                _pausedSession = null;
-                return;
+                try
+                {
+                    // Resume only what we paused and that is still paused —
+                    // if the user already resumed it manually, leave it alone.
+                    if (s.GetPlaybackInfo().PlaybackStatus ==
+                        GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused)
+                        await s.TryPlayAsync();
+                }
+                catch { /* session vanished */ }
             }
+            _pausedSessions.Clear();
         }
-        catch { /* fall through to media key */ }
-        _pausedSession = null;
-        SendMediaKey();
-    }
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
-
-    private static void SendMediaKey()
-    {
-        const byte VK_MEDIA_PLAY_PAUSE = 0xB3;
-        keybd_event(VK_MEDIA_PLAY_PAUSE, 0, 0, UIntPtr.Zero);
-        keybd_event(VK_MEDIA_PLAY_PAUSE, 0, 2, UIntPtr.Zero);
+        finally
+        {
+            _gate.Release();
+        }
     }
 }

@@ -5,9 +5,9 @@ namespace AudioBridge.Core;
 /// PCM16 little-endian, 48 kHz, stereo, 5 ms frames (960-byte payload —
 /// fits a single Ethernet/Wi-Fi MTU datagram, no IP fragmentation).
 ///
-/// PCM (instead of Opus) is a deliberate LAN choice: at 192 kbps it is
-/// trivial for any Wi-Fi network, adds zero codec delay, and needs no
-/// native codec libraries on Android.
+/// PCM (instead of Opus) is a deliberate LAN choice: at 1.536 Mbps
+/// (48 kHz × 2 ch × 16 bit) it is trivial for any LAN, adds zero codec
+/// delay, and needs no native codec libraries on Android.
 /// </summary>
 public static class AudioFormat
 {
